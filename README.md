@@ -2,11 +2,11 @@
 
 자전거를 타고 동네 사람들에게 길을 물어보며 상동호수공원까지 달리는 3D 게임입니다.
 
-## [게임 하러 가기](https://claude.ai/artifact/1cUewcA74diaz3RAk8KRSS)
+## [게임 하러 가기](https://dlwnstj0806.github.io/sangdong-lake-park-bike/)
 
 ![시작 화면](screenshot.png)
 
-이 링크는 공유를 켜기 전까지 만든 사람만 열 수 있습니다. 링크 없이 하려면 저장소를 내려받아 `index.html`을 브라우저로 여세요(인터넷 연결 필요).
+휴대폰과 컴퓨터 브라우저에서 바로 할 수 있습니다. 소리를 켜고 하세요.
 
 ## 조작
 
