@@ -22,7 +22,7 @@ function bgmBuffer(){const sr=22050,beat=60/118,bars=16,n=Math.round(bars*4*beat
   const ML=[[0,76],[.5,79],[1,84],[2,83],[2.5,81],[3,79],[4,76],[5,81],[6,79],[7,76],[8,77],[8.5,81],[9,84],[10,81],[11,77],[12,79],[13,83],[14,86],[16,88],[16.5,86],[17,84],[18,79],[19,84],[20,83],[21,79],[22,76],[24,77],[25,81],[26,84],[27,81],[28,83],[28.5,84],[29,86],[30,79],[32,81],[33,84],[34,89],[35,84],[36,83],[37,86],[38,91],[39,86],[40,88],[41,83],[42,79],[43,83],[44,84],[45,81],[46,76],[48,77],[48.5,81],[49,86],[50,84],[51,81],[52,83],[53,79],[54,86],[56,84],[57,79],[58,76],[59,79],[60,84],[62,79],[63,83]];
   ML.forEach(([t,m])=>{note(t,m,.7,.085,'bell');note(t,m-12,.34,.05,'whi')});return o}
 function startLoops(){const go=(b,g)=>{const q=ac.createBufferSource();q.buffer=b;q.loop=true;q.connect(g);g.gain.value=0;g.connect(gain);q.start();return ac.currentTime};dalG=ac.createGain();bgmG=ac.createGain();dal0=go(dalBuffer(),dalG);go(bgmBuffer(),bgmG)}
-function mixTick(){const moving=G.mode==='ride'&&G.v>.8;dalOn=moving&&!cur?1:0;if(!dalG)return;const t=ac.currentTime;dalG.gain.setTargetAtTime(dalOn?.62:0,t,cur?.015:.07);bgmG.gain.setTargetAtTime(G.mode==='title'?0:cur&&cur.name!=='dal'?.22:.5,t,.15)}
+function mixTick(){const moving=G.mode==='ride'&&Math.abs(G.v)>.8;dalOn=moving&&!cur?1:0;if(!dalG)return;const t=ac.currentTime;dalG.gain.setTargetAtTime(dalOn?.62:0,t,cur?.015:.07);bgmG.gain.setTargetAtTime(G.mode==='title'?0:cur&&cur.name!=='dal'?.22:.5,t,.15)}
 // 지금 들리는 '달' 위치의 음량으로 입을 움직임
 function dalMouth(){let p=((dalG?ac.currentTime-dal0:G.t)%DALT+DALT)%DALT;for(const[a,b]of DAL){if(p<b-a){const e=ENV[Math.floor((a+p)*30)]||0;return e<22?1:e<55?2:3}p-=b-a}return 1}
 function stopVoice(){if(cur){try{cur.src&&cur.src.stop()}catch(e){}cur=null;$('cap').textContent=''}}
@@ -100,7 +100,7 @@ let snap=true,headY=0,headZ=0,sway=0;
 function ride(dt){
   G.time+=dt;const steer=clamp((K.r||0)-(K.l||0)+jx,-1,1),gas=clamp((K.u||0)-(K.d||0)-(Math.abs(jy)>.15||Math.abs(jx)>.3?jy-Math.abs(jx)*.5:0),-1,1);
   G.boost=Math.max(0,G.boost-dt);if(!G.boost)G.fuel=Math.min(1,G.fuel+dt/6);$('boost').lastElementChild.style.width=G.fuel*100+'%';
-  const max=G.boost?14.5:9,tv=G.boost?max:gas>0?gas*max:gas*3;G.v=lerp(G.v,tv,1-Math.exp(-dt*(gas||G.boost?1.9:1.3)));
+  const max=G.boost?14.5:9,tv=G.boost?max:gas>0?gas*max:gas*7;G.v=lerp(G.v,tv,1-Math.exp(-dt*(gas<0&&!G.boost?3.2:gas||G.boost?1.9:1.3)));
   const tr=clamp(Math.abs(G.v)/3,.35,1)*(G.v<-.2?-1:1);G.yaw-=steer*dt*1.75*tr;sway=lerp(sway,steer,1-Math.exp(-dt*7));
   // 길 방향으로 살짝 바로잡기
   if(!steer&&G.v>2){const t=Math.round(G.yaw/(PI/2))*PI/2,d=t-G.yaw;if(Math.abs(d)<.45)G.yaw+=d*(1-Math.exp(-dt*1.6))}
@@ -108,7 +108,7 @@ function ride(dt){
   G.x=q[0];G.z=q[1];
   // 벽에 닿으면 부드럽게 미끄러지며 길 방향으로 돌아옴
   if(q[2]>1e-4){const push=clamp(q[2]/(Math.abs(G.v)*dt+1e-4),0,1);G.v*=1-dt*2.2*push;const t=Math.round(G.yaw/(PI/2))*PI/2,d=t-G.yaw;if(push<.75)G.yaw+=d*(1-Math.exp(-dt*3))}
-  for(const o of world.obst){const d=Math.hypot(o.x-G.x,o.z-G.z);if(d<o.r&&!o.hit){o.hit=1;G.bumps++;G.lock=.5;if(o.wet){G.v*=.55;beep(500,.25,'triangle',.2)}else{G.v*=.25;beep(170,.2,'square',.12);o.fly=[f[0]*5,4,f[1]*5]}}else if(d>3&&o.wet)o.hit=0;
+  for(const o of world.obst){const d=Math.hypot(o.x-G.x,o.z-G.z);if(d<o.r&&!o.hit){o.hit=1;G.bumps++;G.lock=.5;if(o.wet){G.v*=.55;beep(500,.25,'triangle',.2)}else{G.v*=.25;beep(170,.2,'square',.12);o.fly=[f[0]*5*Math.sign(G.v),4,f[1]*5*Math.sign(G.v)]}}else if(d>3&&o.wet)o.hit=0;
     if(o.fly){const g=o.g;g.position.x+=o.fly[0]*dt;g.position.z+=o.fly[2]*dt;g.position.y=Math.max(0,g.position.y+o.fly[1]*dt);o.fly[1]-=14*dt;g.rotation.x+=dt*7;if(g.position.y<=0&&o.fly[1]<0){g.rotation.set(1.35,g.rotation.y,0);g.position.y=.25;o.fly=null}}}
   for(const n of npcs){const dx=G.x-n.position.x,dz=G.z-n.position.z,d=Math.hypot(dx,dz);if(d<1.05&&d>0){const X=n.position.x+dx/d*1.05,Z=n.position.z+dz/d*1.05;if(world.inside(X,Z,m)){G.x=X;G.z=Z}G.v*=1-dt*3}}
   // 가까운 사람
