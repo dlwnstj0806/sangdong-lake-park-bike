@@ -38,7 +38,12 @@ const ring=()=>{[0,130].forEach(d=>setTimeout(()=>{beep(2093,.5);beep(2790,.4,'s
 // --- 화면
 let R;try{R=new THREE.WebGLRenderer({canvas:$('c'),antialias:true})}catch(e){$('start').textContent='이 기기에서는 3D를 열 수 없어요';throw e}
 R.setPixelRatio(Math.min(devicePixelRatio,2));R.outputEncoding=THREE.sRGBEncoding;R.shadowMap.enabled=true;R.shadowMap.type=THREE.PCFSoftShadowMap;R.autoClear=false;
-const scene=new THREE.Scene();scene.background=canvasTex(4,256,g=>{const q=g.createLinearGradient(0,0,0,256);q.addColorStop(0,'#4a9ede');q.addColorStop(1,'#bfe2f6');g.fillStyle=q;g.fillRect(0,0,4,256)});scene.fog=new THREE.Fog('#bfe0f2',70,240);
+const scene=new THREE.Scene();scene.background=new THREE.Color('#cbe7f6').convertSRGBToLinear();scene.fog=new THREE.Fog('#cbe7f6',70,250);scene.fog.color.convertSRGBToLinear();
+// 하늘: 미리 그린 그림을 둥근 천장에 입히고 천천히 돌림
+const sky=(()=>{const t=new THREE.TextureLoader().load(SKY);t.encoding=THREE.sRGBEncoding;t.wrapS=THREE.RepeatWrapping;t.generateMipmaps=false;t.minFilter=THREE.LinearFilter;const o=new THREE.Mesh(grid(64,28,(u,v)=>{const a=u*PI*2,e=(90-98*v)*PI/180;return V(Math.sin(a)*Math.cos(e)*300,Math.sin(e)*300,Math.cos(a)*Math.cos(e)*300)}),new THREE.MeshBasicMaterial({map:t,side:THREE.DoubleSide,fog:false,depthWrite:false,toneMapped:false}));const uv=o.geometry.attributes.uv;for(let i=0;i<uv.count;i++)uv.setY(i,1-uv.getY(i));o.renderOrder=-10;o.frustumCulled=false;scene.add(o);
+  // 멀리 나는 새들
+  const m=new THREE.MeshBasicMaterial({color:'#3b4656',side:THREE.DoubleSide,fog:false}),birds=[];for(let i=0;i<9;i++){const b=new THREE.Group(),w=[-1,1].map(s=>{const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute([0,0,-.35,0,0,.35,s*1.7,0,.25],3));const q=new THREE.Mesh(g,m);b.add(q);return q});b.w=w;scene.add(b);birds.push(b)}
+  o.tick=()=>{o.position.set(G.x,0,G.z);o.rotation.y=2.2+G.t*.0035;birds.forEach((b,i)=>{const t=G.t*.055+(i<6?0:2.4),a=t+(i%6)*.028,r=62+(i%3)*4;b.position.set(G.x+Math.sin(a)*r,33+(i%4)*1.6+Math.sin(G.t*.6+i)*1.2,G.z-20+Math.cos(a)*r);b.rotation.y=a+PI/2+PI;const f=Math.sin(G.t*7+i*1.7)*.55;b.w[0].rotation.z=-f;b.w[1].rotation.z=f})};return o})();
 scene.add(new THREE.HemisphereLight('#ffffff','#dcc6b2',.7));const sun=new THREE.DirectionalLight('#fff3df',.6);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-26,right:26,top:26,bottom:-26,near:1,far:110});sun.shadow.bias=-.0006;sun.shadow.normalBias=.03;scene.add(sun,sun.target);
 // 햇빛 방향은 고정. 그림자 중심을 그림자 픽셀 단위로만 옮겨 벽 그림자가 떨리지 않게 함
 const SUN=(()=>{const z=V(-9,26,7).normalize(),x=V(0,1,0).cross(z).normalize();return{x,y:z.clone().cross(x),z}})(),TEX=52/2048;let tick=0;
@@ -56,10 +61,13 @@ addEventListener('resize',size);size();
 const G={mode:'title',x:0,z:0,yaw:0,v:0,seg:0,asked:false,time:0,wrong:0,asks:0,bumps:0,boost:0,fuel:1,t:0,lock:0};
 const NAMES={'-1':'왼쪽',0:'직진',1:'오른쪽'},fwd=y=>[-Math.sin(y),-Math.cos(y)];
 let tipT=0;const tip=(s,d=4)=>{$('tip').textContent=s;$('tip').hidden=false;tipT=d};
+const people={};let lastMoms=[];
 function build(){
   if(world){scene.remove(world.group);world.group.traverse(o=>{if(o.geometry&&o.geometry!==headGeo)o.geometry.dispose();const m=o.material;if(m&&m!==dark&&m!==silver){['map','bumpMap'].forEach(k=>m[k]&&m[k].dispose());m.dispose()}if(o.isInstancedMesh)o.dispose()})}
   world=makeWorld();scene.add(world.group);world.group.userData.shiny.concat(SHINY).forEach(m=>{m.envMap=env;m.needsUpdate=true});
-  if(!npcs.length)npcs=[0,1,2].map(i=>{const n=makeNpc(i);scene.add(n);return n});
+  // 어머니 다섯 명 중 두 명이 판마다 새로 나옴
+  const keep=lastMoms,pool=[0,1,3,4,5].filter(i=>!keep.includes(i)),m1=pool.splice(Math.random()*pool.length|0,1)[0],m2=pool.splice(Math.random()*pool.length|0,1)[0];lastMoms=[m1,m2];
+  Object.values(people).forEach(n=>scene.remove(n));npcs=[m1,m2,2].map(i=>{const n=people[i]||(people[i]=makeNpc(i));scene.add(n);return n});SHINY.forEach(m=>{m.envMap=env;m.needsUpdate=true});
   npcs.forEach((n,i)=>{n.seg=world.segs[i];n.a0=NPC_AT;n.lat=(i%2?-1:1)*2.55;n.ph=i*2;n.busy=false;n.stand();n.mark.visible=true});place()}
 function place(){npcs.forEach(n=>{if(n.busy)return;const w=.22,c=Math.sin(G.t*w+n.ph)*.6,s=Math.cos(G.t*w+n.ph)>0?1:-1,[x,z]=n.seg.at(n.a0+c*6,n.lat);n.position.set(x,0,z);const d=DIR[n.seg.h];n.rotation.y=Math.atan2(d[0]*s,d[1]*s);n.walk(G.t+n.ph)})}
 function setWay(){const s=world.segs[G.seg];$('sec').textContent=SECS[G.seg];$('way').hidden=!(G.asked||G.seg===3);$('way').textContent=G.seg===3?'쭉 가면 호수공원!':'갈림길에서 '+NAMES[s.turn];
@@ -141,7 +149,7 @@ function frame(dt,draw=true){
   if(snap){k=1;snap=false}cam.position.lerp(p,k);if(G.mode==='ride'){const c=world.clampIn(cam.position.x,cam.position.z,.6);cam.position.x=c[0];cam.position.z=c[1]}look.lerp(l,k);cam.fov=lerp(cam.fov,fov,k);cam.updateProjectionMatrix();cam.lookAt(look);
   const even=(tick++&1)===0;
   if(even){const X=SUN.x.dot(V(G.x+f[0]*9,0,G.z+f[1]*9)),Y=SUN.y.dot(V(G.x+f[0]*9,0,G.z+f[1]*9)),c=SUN.x.clone().multiplyScalar(Math.round(X/TEX)*TEX).addScaledVector(SUN.y,Math.round(Y/TEX)*TEX);sun.target.position.copy(c);sun.position.copy(c).addScaledVector(SUN.z,45)}
-  if(!draw)return;
+  if(!draw)return;sky.tick();
   R.setScissorTest(false);R.setViewport(0,0,W,H);R.shadowMap.autoUpdate=false;R.shadowMap.needsUpdate=even;R.clear();R.render(scene,cam);
   if(G.mode==='ride'||G.mode==='lost'){
     if(!even||!pipReady){pipReady=true;pcam.position.set(G.x+f[0]*2.55,1.42,G.z+f[1]*2.55);pcam.lookAt(G.x,1.3,G.z);const av=arrow.visible;arrow.visible=false;R.setRenderTarget(pipRT);R.clear();R.render(scene,pcam);R.setRenderTarget(null);arrow.visible=av}
@@ -149,5 +157,5 @@ function frame(dt,draw=true){
 build();$('start').textContent='출발하기';$('start').disabled=false;
 // 느린 기기에서는 해상도를 낮춰 부드럽게
 let lt=0,manual=false,slow=0,pr=Math.min(devicePixelRatio,2);const loop=t=>{requestAnimationFrame(loop);if(manual)return;const el=t-lt;if(el<200){slow=slow*.97+el*.03;if(slow>27&&pr>.8&&G.t>2){pr=Math.max(.8,pr*.8);slow=17;R.setPixelRatio(pr);size()}}const dt=Math.min(.05,(t-lt)/1000||0);lt=t;frame(dt)};requestAnimationFrame(loop);
-window.game={G,K,ask,get world(){return world},get cur(){return cur},get dalOn(){return dalOn},get loops(){return dalG&&[dalG.gain.value,bgmG.gain.value]},info:R.info,hold:b=>manual=b,step:(n,dt=1/60,draw=true)=>{for(let i=0;i<n;i++)frame(dt,draw)},say};
+window.game={G,K,ask,get world(){return world},get cur(){return cur},get dalOn(){return dalOn},get loops(){return dalG&&[dalG.gain.value,bgmG.gain.value]},info:R.info,people,makeNpc,scene,cam,hold:b=>manual=b,step:(n,dt=1/60,draw=true)=>{for(let i=0;i<n;i++)frame(dt,draw)},say};
 }
