@@ -39,11 +39,14 @@ const ring=()=>{[0,130].forEach(d=>setTimeout(()=>{beep(2093,.5);beep(2790,.4,'s
 let R;try{R=new THREE.WebGLRenderer({canvas:$('c'),antialias:true})}catch(e){$('start').textContent='이 기기에서는 3D를 열 수 없어요';throw e}
 R.setPixelRatio(Math.min(devicePixelRatio,2));R.outputEncoding=THREE.sRGBEncoding;R.shadowMap.enabled=true;R.shadowMap.type=THREE.PCFSoftShadowMap;R.autoClear=false;
 const scene=new THREE.Scene();scene.background=canvasTex(4,256,g=>{const q=g.createLinearGradient(0,0,0,256);q.addColorStop(0,'#4a9ede');q.addColorStop(1,'#bfe2f6');g.fillStyle=q;g.fillRect(0,0,4,256)});scene.fog=new THREE.Fog('#bfe0f2',70,240);
-scene.add(new THREE.HemisphereLight('#ffffff','#dcc6b2',.7));const sun=new THREE.DirectionalLight('#fff3df',.6);sun.castShadow=true;sun.shadow.mapSize.set(1536,1536);Object.assign(sun.shadow.camera,{left:-20,right:20,top:20,bottom:-20,far:80});sun.shadow.bias=-.0006;sun.shadow.normalBias=.03;scene.add(sun,sun.target);
-const cam=new THREE.PerspectiveCamera(55,1,.1,700),pcam=new THREE.PerspectiveCamera(43,9/14,.1,400),look=V(0,1,0);
+scene.add(new THREE.HemisphereLight('#ffffff','#dcc6b2',.7));const sun=new THREE.DirectionalLight('#fff3df',.6);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-26,right:26,top:26,bottom:-26,near:1,far:110});sun.shadow.bias=-.0006;sun.shadow.normalBias=.03;scene.add(sun,sun.target);
+// 햇빛 방향은 고정. 그림자 중심을 그림자 픽셀 단위로만 옮겨 벽 그림자가 떨리지 않게 함
+const SUN=(()=>{const z=V(-9,26,7).normalize(),x=V(0,1,0).cross(z).normalize();return{x,y:z.clone().cross(x),z}})(),TEX=52/2048;let tick=0;
+const cam=new THREE.PerspectiveCamera(55,1,.35,480),pcam=new THREE.PerspectiveCamera(43,9/14,.8,400),look=V(0,1,0);
 const hero=makeHero(),M=hero.m;scene.add(hero);
 // 하늘빛 반사용 환경
 const env=(()=>{const p=new THREE.PMREMGenerator(R),s=new THREE.Scene(),b=new THREE.Mesh(new THREE.SphereGeometry(50,32,24),new THREE.MeshBasicMaterial({side:THREE.BackSide,map:canvasTex(8,256,g=>{const q=g.createLinearGradient(0,0,0,256);q.addColorStop(0,'#3f93d8');q.addColorStop(.44,'#e6f4fb');q.addColorStop(.5,'#fff6e2');q.addColorStop(.54,'#8b8272');q.addColorStop(1,'#5f584e');g.fillStyle=q;g.fillRect(0,0,8,256)})}));s.add(b);for(let i=0;i<6;i++){const c=new THREE.Mesh(new THREE.SphereGeometry(7,12,8),new THREE.MeshBasicMaterial({color:'#ffffff'}));c.position.set(Math.cos(i)*36,14+i%3*7,Math.sin(i)*36);c.scale.y=.35;s.add(c)}return p.fromScene(s,.02).texture})();
+const pipRT=new (R.capabilities.isWebGL2?THREE.WebGLMultisampleRenderTarget:THREE.WebGLRenderTarget)(300,466,{encoding:THREE.sRGBEncoding}),pipScene=new THREE.Scene(),pipCam=new THREE.OrthographicCamera(-1,1,1,-1,0,2);pipCam.position.z=1;pipScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2,2),new THREE.MeshBasicMaterial({map:pipRT.texture,toneMapped:false})));let pipReady=false;
 let world,npcs=[],arrow;
 arrow=(()=>{const s=new THREE.Shape();[[-.5,0],[-.5,2],[-1.2,2],[0,3.6],[1.2,2],[.5,2],[.5,0]].forEach((p,i)=>i?s.lineTo(...p):s.moveTo(...p));const g=new THREE.ExtrudeGeometry(s,{depth:.4,bevelSize:.08,bevelThickness:.08,bevelSegments:2});g.rotateX(-PI/2);const m=mesh(g,mat('#ffc91f',{emissive:'#a86d00',emissiveIntensity:.5}));const o=new THREE.Group();o.add(m);o.visible=false;o.scale.setScalar(.8);scene.add(o);return o})();
 let W=1,H=1,pip=[0,0,1,1];
@@ -101,8 +104,10 @@ function ride(dt){
   const tr=clamp(Math.abs(G.v)/3,.35,1)*(G.v<-.2?-1:1);G.yaw-=steer*dt*1.75*tr;sway=lerp(sway,steer,1-Math.exp(-dt*7));
   // 길 방향으로 살짝 바로잡기
   if(!steer&&G.v>2){const t=Math.round(G.yaw/(PI/2))*PI/2,d=t-G.yaw;if(Math.abs(d)<.45)G.yaw+=d*(1-Math.exp(-dt*1.6))}
-  const f=fwd(G.yaw),nx=G.x+f[0]*G.v*dt,nz=G.z+f[1]*G.v*dt,m=-.5;
-  if(world.inside(nx,nz,m)){G.x=nx;G.z=nz}else if(world.inside(nx,G.z,m)){G.x=nx;G.v*=1-dt*1.5}else if(world.inside(G.x,nz,m)){G.z=nz;G.v*=1-dt*1.5}else G.v*=.5;
+  const f=fwd(G.yaw),nx=G.x+f[0]*G.v*dt,nz=G.z+f[1]*G.v*dt,m=-.5,q=world.clampIn(nx,nz,m);
+  G.x=q[0];G.z=q[1];
+  // 벽에 닿으면 부드럽게 미끄러지며 길 방향으로 돌아옴
+  if(q[2]>1e-4){const push=clamp(q[2]/(Math.abs(G.v)*dt+1e-4),0,1);G.v*=1-dt*2.2*push;const t=Math.round(G.yaw/(PI/2))*PI/2,d=t-G.yaw;if(push<.75)G.yaw+=d*(1-Math.exp(-dt*3))}
   for(const o of world.obst){const d=Math.hypot(o.x-G.x,o.z-G.z);if(d<o.r&&!o.hit){o.hit=1;G.bumps++;G.lock=.5;if(o.wet){G.v*=.55;beep(500,.25,'triangle',.2)}else{G.v*=.25;beep(170,.2,'square',.12);o.fly=[f[0]*5,4,f[1]*5]}}else if(d>3&&o.wet)o.hit=0;
     if(o.fly){const g=o.g;g.position.x+=o.fly[0]*dt;g.position.z+=o.fly[2]*dt;g.position.y=Math.max(0,g.position.y+o.fly[1]*dt);o.fly[1]-=14*dt;g.rotation.x+=dt*7;if(g.position.y<=0&&o.fly[1]<0){g.rotation.set(1.35,g.rotation.y,0);g.position.y=.25;o.fly=null}}}
   for(const n of npcs){const dx=G.x-n.position.x,dz=G.z-n.position.z,d=Math.hypot(dx,dz);if(d<1.05&&d>0){const X=n.position.x+dx/d*1.05,Z=n.position.z+dz/d*1.05;if(world.inside(X,Z,m)){G.x=X;G.z=Z}G.v*=1-dt*3}}
@@ -132,12 +137,15 @@ function frame(dt,draw=true){
   const f=fwd(G.yaw),A=W/H;let p,l,fov=58,k=1-Math.exp(-dt*5);
   if(talk){const D=A<1?2.85/Math.max(A,.46)+.35:3.9,ox=.72*talk.side;p=V(G.x+talk.L[0]*ox+f[0]*D,1.55,G.z+talk.L[1]*ox+f[1]*D);l=V(G.x+talk.L[0]*ox,A<1?.95:1.12,G.z+talk.L[1]*ox);fov=50}
   else if(G.mode==='title'||G.mode==='end'){const D=G.mode==='end'?3.4:A<.8?3.1:3.3;p=V(G.x+f[0]*D,1.4,G.z+f[1]*D);l=V(G.x,G.mode==='end'?(A<.8?.75:.95):(A<.8?1.16:1.2),G.z);fov=G.mode==='end'?54:52;if(G.mode==='title')k=1}
-  else{let D=4.3;while(D>1.6&&!world.inside(G.x-f[0]*D,G.z-f[1]*D,.55))D-=.2;p=V(G.x-f[0]*D,2.75+(4.3-D)*.35,G.z-f[1]*D);l=V(G.x+f[0]*4,1.35,G.z+f[1]*4);fov=(A<1?68:58)+(G.boost?9:0);k=1-Math.exp(-dt*7)}
-  if(snap){k=1;snap=false}cam.position.lerp(p,k);if(G.mode==='ride'){let g=0;while(g++<12&&!world.inside(cam.position.x,cam.position.z,.6)){cam.position.x=lerp(cam.position.x,G.x,.12);cam.position.z=lerp(cam.position.z,G.z,.12)}}look.lerp(l,k);cam.fov=lerp(cam.fov,fov,k);cam.updateProjectionMatrix();cam.lookAt(look);
-  sun.target.position.set(G.x,0,G.z);sun.position.set(G.x+f[0]*9-9,26,G.z+f[1]*9+7);
+  else{const c=world.clampIn(G.x-f[0]*4.3,G.z-f[1]*4.3,.5);p=V(c[0],2.75+Math.min(1,c[2]*.3),c[1]);l=V(G.x+f[0]*4,1.35,G.z+f[1]*4);fov=(A<1?68:58)+(G.boost?9:0);k=1-Math.exp(-dt*7)}
+  if(snap){k=1;snap=false}cam.position.lerp(p,k);if(G.mode==='ride'){const c=world.clampIn(cam.position.x,cam.position.z,.6);cam.position.x=c[0];cam.position.z=c[1]}look.lerp(l,k);cam.fov=lerp(cam.fov,fov,k);cam.updateProjectionMatrix();cam.lookAt(look);
+  const even=(tick++&1)===0;
+  if(even){const X=SUN.x.dot(V(G.x+f[0]*9,0,G.z+f[1]*9)),Y=SUN.y.dot(V(G.x+f[0]*9,0,G.z+f[1]*9)),c=SUN.x.clone().multiplyScalar(Math.round(X/TEX)*TEX).addScaledVector(SUN.y,Math.round(Y/TEX)*TEX);sun.target.position.copy(c);sun.position.copy(c).addScaledVector(SUN.z,45)}
   if(!draw)return;
-  R.setScissorTest(false);R.setViewport(0,0,W,H);R.shadowMap.autoUpdate=true;R.clear();R.render(scene,cam);
-  if(G.mode==='ride'||G.mode==='lost'){pcam.position.set(G.x+f[0]*2.55,1.42,G.z+f[1]*2.55);pcam.lookAt(G.x,1.3,G.z);const y=H-pip[1]-pip[3];R.setScissorTest(true);R.setScissor(pip[0],y,pip[2],pip[3]);R.setViewport(pip[0],y,pip[2],pip[3]);R.shadowMap.autoUpdate=false;const av=arrow.visible;arrow.visible=false;R.clear();R.render(scene,pcam);arrow.visible=av}}
+  R.setScissorTest(false);R.setViewport(0,0,W,H);R.shadowMap.autoUpdate=false;R.shadowMap.needsUpdate=even;R.clear();R.render(scene,cam);
+  if(G.mode==='ride'||G.mode==='lost'){
+    if(!even||!pipReady){pipReady=true;pcam.position.set(G.x+f[0]*2.55,1.42,G.z+f[1]*2.55);pcam.lookAt(G.x,1.3,G.z);const av=arrow.visible;arrow.visible=false;R.setRenderTarget(pipRT);R.clear();R.render(scene,pcam);R.setRenderTarget(null);arrow.visible=av}
+    const y=H-pip[1]-pip[3];R.setScissorTest(true);R.setScissor(pip[0],y,pip[2],pip[3]);R.setViewport(pip[0],y,pip[2],pip[3]);R.clear();R.render(pipScene,pipCam)}else pipReady=false}
 build();$('start').textContent='출발하기';$('start').disabled=false;
 // 느린 기기에서는 해상도를 낮춰 부드럽게
 let lt=0,manual=false,slow=0,pr=Math.min(devicePixelRatio,2);const loop=t=>{requestAnimationFrame(loop);if(manual)return;const el=t-lt;if(el<200){slow=slow*.97+el*.03;if(slow>27&&pr>.8&&G.t>2){pr=Math.max(.8,pr*.8);slow=17;R.setPixelRatio(pr);size()}}const dt=Math.min(.05,(t-lt)/1000||0);lt=t;frame(dt)};requestAnimationFrame(loop);
